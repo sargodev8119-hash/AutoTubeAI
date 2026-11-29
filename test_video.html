@@ -5,113 +5,314 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoTube AI</title>
+
 <style>
 *{box-sizing:border-box}
-body{background:#101827;color:white;font-family:Arial;padding:20px}
-.container{max-width:500px;margin:auto}
+
+body{
+ background:#101827;
+ color:white;
+ font-family:Arial,sans-serif;
+ padding:20px;
+ margin:0;
+}
+
+.container{
+ max-width:500px;
+ margin:auto;
+}
+
 h2{color:#3985ff}
-input,textarea{width:100%;padding:14px;margin:10px 0;border:1px solid #334155;border-radius:10px;background:#1e293b;color:white;font-size:16px}
-textarea{height:180px}
-button,.download{display:block;width:100%;padding:15px;background:#3985ff;color:white;border:0;border-radius:10px;font-size:17px;text-align:center;text-decoration:none;margin-top:15px}
+
+input{
+ width:100%;
+ padding:15px;
+ margin:12px 0;
+ border:1px solid #334155;
+ border-radius:10px;
+ background:#1e293b;
+ color:white;
+ font-size:16px;
+}
+
+button,.download{
+ display:block;
+ width:100%;
+ padding:15px;
+ background:#3985ff;
+ color:white;
+ border:0;
+ border-radius:10px;
+ font-size:17px;
+ text-align:center;
+ text-decoration:none;
+ margin-top:15px;
+ cursor:pointer;
+}
+
 button:disabled{opacity:.5}
-#status{margin-top:20px;line-height:1.7;overflow-wrap:anywhere}
-.download{display:none;background:#16a34a}
-video{display:none;width:100%;margin-top:20px;border-radius:10px}
+
+#status{
+ margin-top:20px;
+ line-height:1.7;
+ overflow-wrap:anywhere;
+}
+
+.download{
+ display:none;
+ background:#16a34a;
+}
+
+video{
+ display:none;
+ width:100%;
+ margin-top:20px;
+ border-radius:10px;
+}
+
+.panel{
+ background:#1e293b;
+ padding:15px;
+ border-radius:12px;
+ margin-top:20px;
+ display:none;
+ overflow-wrap:anywhere;
+}
+
+#scriptOutput{
+ white-space:pre-wrap;
+ line-height:1.8;
+ font-size:14px;
+}
+
+.source{
+ display:block;
+ color:#60a5fa;
+ margin:10px 0;
+ overflow-wrap:anywhere;
+}
+
+.small{
+ color:#94a3b8;
+ font-size:13px;
+}
 </style>
 </head>
+
 <body>
+
 <div class="container">
+
 <h2>🎬 AutoTube AI</h2>
-<p>বাংলা Documentary Video Generator</p>
 
-<label>ভিডিওর বিষয়</label>
-<input id="topic" placeholder="যেমন: Nature">
+<p>Topic থেকে স্বয়ংক্রিয় বাংলা Documentary Video</p>
 
-<label>বাংলা স্ক্রিপ্ট</label>
-<textarea id="script">বাংলাদেশ একটি সুন্দর দেশ। এখানে রয়েছে অসংখ্য নদী, পাহাড় ও প্রাকৃতিক সৌন্দর্য। আমাদের প্রকৃতি ও পরিবেশ রক্ষা করা সবার দায়িত্ব।</textarea>
+<label>ভিডিওর বিষয় লিখুন</label>
 
-<button id="generateBtn" onclick="generateVideo()">ভিডিও তৈরি করুন</button>
-<p id="status"></p>
+<input
+ id="topic"
+ placeholder="যেমন: পৃথিবীর রহস্যময় স্থান"
+>
+
+<button id="generateBtn" onclick="generateVideo()">
+🚀 ভিডিও তৈরি করুন
+</button>
+
+<p id="status">ভিডিও তৈরির জন্য প্রস্তুত।</p>
+
+<div class="panel" id="scriptPanel">
+ <h3>📝 তৈরি হওয়া Script</h3>
+ <div id="scriptOutput"></div>
+ <h3>📚 তথ্যসূত্র</h3>
+ <div id="sources"></div>
+</div>
+
 <video id="player" controls></video>
-<a id="download" class="download">ভিডিও ডাউনলোড করুন</a>
+
+<a id="download" class="download">
+ভিডিও ডাউনলোড করুন
+</a>
+
+<p class="small">
+AutoTube AI Version 5.0
+</p>
+
 </div>
 
 <script>
+
 const API="https://autotubeai.onrender.com";
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+const sleep=ms=>
+ new Promise(resolve=>setTimeout(resolve,ms));
+
 
 async function generateVideo(){
+
  const topic=document.getElementById("topic").value.trim();
- const script=document.getElementById("script").value.trim();
+
  const status=document.getElementById("status");
  const button=document.getElementById("generateBtn");
+
  const download=document.getElementById("download");
  const player=document.getElementById("player");
 
- if(!topic||!script){status.innerText="বিষয় ও স্ক্রিপ্ট লিখুন।";return;}
+ const scriptPanel=document.getElementById("scriptPanel");
+ const scriptOutput=document.getElementById("scriptOutput");
+ const sourcesBox=document.getElementById("sources");
+
+ if(!topic){
+  status.innerText="প্রথমে একটি Topic লিখুন।";
+  return;
+ }
 
  button.disabled=true;
- button.innerText="কাজ চলছে...";
+ button.innerText="⏳ কাজ চলছে...";
+
  download.style.display="none";
  player.style.display="none";
+ scriptPanel.style.display="none";
+
+ player.removeAttribute("src");
+ scriptOutput.textContent="";
+ sourcesBox.replaceChildren();
 
  try{
-  status.innerText="সার্ভারে সংযোগ হচ্ছে...";
+
+  status.innerText="সার্ভারের সঙ্গে সংযোগ হচ্ছে...";
 
   const response=await fetch(API+"/generate",{
    method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({topic,script})
+   headers:{
+    "Content-Type":"application/json"
+   },
+   body:JSON.stringify({
+    topic:topic
+   })
   });
 
   const data=await response.json();
-  if(!response.ok)throw new Error(data.error||"অনুরোধ ব্যর্থ");
-  if(!data.job_id)throw new Error("Job ID পাওয়া যায়নি");
+
+  if(!response.ok){
+   throw new Error(data.error||"অনুরোধ ব্যর্থ");
+  }
+
+  if(!data.job_id){
+   throw new Error("Job ID পাওয়া যায়নি");
+  }
 
   const jobId=data.job_id;
-  const deadline=Date.now()+10*60*1000;
+
+  status.innerText="তথ্য সংগ্রহ ও Script তৈরি হচ্ছে...";
+
+  const deadline=Date.now()+15*60*1000;
+
   let finished=false;
 
   while(Date.now()<deadline){
-   await sleep(3000);
 
-   const check=await fetch(API+"/job/"+encodeURIComponent(jobId));
+   await sleep(4000);
+
+   const check=await fetch(
+    API+"/job/"+encodeURIComponent(jobId)
+   );
+
    const job=await check.json();
 
-   if(!check.ok)throw new Error(job.error||"Job পরীক্ষা ব্যর্থ");
+   if(!check.ok){
+    throw new Error(job.error||"Job পরীক্ষা ব্যর্থ");
+   }
 
    status.innerText=job.message||"ভিডিও তৈরি হচ্ছে...";
 
+   // Script দেখানো
+   if(job.script){
+
+    scriptPanel.style.display="block";
+
+    scriptOutput.textContent=job.script;
+
+   }
+
+   // তথ্যসূত্র দেখানো
+   if(job.sources && job.sources.length){
+
+    sourcesBox.replaceChildren();
+
+    job.sources.forEach(source=>{
+
+     const link=document.createElement("a");
+
+     link.className="source";
+     link.textContent=source.title||"তথ্যসূত্র";
+
+     try{
+
+      const url=new URL(source.url);
+
+      if(url.protocol==="https:"){
+       link.href=url.href;
+       link.target="_blank";
+       link.rel="noopener noreferrer";
+       sourcesBox.appendChild(link);
+      }
+
+     }catch(error){}
+
+    });
+
+   }
+
    if(job.status==="failed"){
-    throw new Error(job.error||job.message);
+
+    throw new Error(
+     job.error||job.message||"ভিডিও তৈরি ব্যর্থ"
+    );
+
    }
 
    if(job.status==="completed"){
-    if(!job.video_url)throw new Error("ভিডিওর ঠিকানা পাওয়া যায়নি");
+
+    if(!job.video_url){
+     throw new Error("ভিডিওর ঠিকানা পাওয়া যায়নি");
+    }
 
     const videoUrl=new URL(job.video_url,API).href;
 
     player.src=videoUrl;
     player.style.display="block";
+
     download.href=videoUrl;
     download.download="AutoTubeAI.mp4";
     download.style.display="block";
 
-    status.innerText="ভিডিও তৈরি সম্পন্ন হয়েছে!";
+    status.innerText="✅ ভিডিও তৈরি সম্পন্ন হয়েছে!";
+
     finished=true;
     break;
+
    }
+
   }
 
-  if(!finished)throw new Error("সময় শেষ হয়েছে। আবার চেষ্টা করুন।");
+  if(!finished){
+   throw new Error(
+    "সময় শেষ হয়েছে। সার্ভারের Job Status পরীক্ষা করুন।"
+   );
+  }
 
  }catch(error){
-  status.innerText="সমস্যা: "+error.message;
+
+  status.innerText="❌ সমস্যা: "+error.message;
+
  }
 
  button.disabled=false;
- button.innerText="ভিডিও তৈরি করুন";
+ button.innerText="🚀 ভিডিও তৈরি করুন";
+
 }
+
 </script>
+
 </body>
 </html>
