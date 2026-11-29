@@ -820,3 +820,56 @@ def create_video(
             work_dir,
             ignore_errors=True
         )
+
+
+def download_video(url):
+    import requests
+    import uuid
+
+    os.makedirs("uploads", exist_ok=True)
+
+    output_path = os.path.join(
+        "uploads",
+        "source_" + uuid.uuid4().hex + ".mp4"
+    )
+
+    max_size = 20 * 1024 * 1024
+
+    try:
+        response = requests.get(
+            url,
+            stream=True,
+            timeout=60
+        )
+
+        response.raise_for_status()
+
+        total_size = 0
+
+        with open(output_path, "wb") as file:
+            for chunk in response.iter_content(
+                chunk_size=8192
+            ):
+                if not chunk:
+                    continue
+
+                total_size += len(chunk)
+
+                if total_size > max_size:
+                    raise ValueError(
+                        "ভিডিও 20 MB সীমা অতিক্রম করেছে"
+                    )
+
+                file.write(chunk)
+
+        if total_size == 0:
+            raise ValueError("ভিডিও ফাইল খালি")
+
+        return output_path
+
+    except Exception:
+        if os.path.exists(output_path):
+            os.remove(output_path)
+
+        raise
+                
