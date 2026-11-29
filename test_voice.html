@@ -1,0 +1,83 @@
+
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoTube AI Voice Test</title>
+<style>
+body {
+  background:#101827;
+  color:white;
+  font-family:Arial,sans-serif;
+  padding:25px;
+}
+textarea {
+  width:100%;
+  height:150px;
+  padding:12px;
+  box-sizing:border-box;
+  border-radius:10px;
+}
+button {
+  background:#3985ff;
+  color:white;
+  border:0;
+  padding:14px;
+  border-radius:9px;
+  margin-top:15px;
+  width:100%;
+  font-size:16px;
+}
+audio {
+  width:100%;
+  margin-top:20px;
+}
+</style>
+</head>
+<body>
+
+<h2>AutoTube AI</h2>
+<p>বাংলা ভয়েস পরীক্ষা</p>
+
+<textarea id="text">বাংলাদেশ একটি সুন্দর দেশ। এখানে রয়েছে অসংখ্য নদী, পাহাড় ও প্রাকৃতিক সৌন্দর্য।</textarea>
+
+<button onclick="generateVoice()">Generate Bengali Voice</button>
+
+<p id="status"></p>
+<audio id="audio" controls></audio>
+
+<script>
+async function generateVoice() {
+  const text = document.getElementById("text").value;
+  const status = document.getElementById("status");
+  const audio = document.getElementById("audio");
+
+  status.innerText = "ভয়েস তৈরি হচ্ছে...";
+
+  try {
+    const response = await fetch(
+      "https://autotubeai.onrender.com/test-voice",
+      {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({text})
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) throw new Error(data.error || "সমস্যা হয়েছে");
+
+    audio.src = "https://autotubeai.onrender.com" + data.audio_url;
+    status.innerText = "ভয়েস তৈরি হয়েছে!";
+    await audio.play();
+
+  } catch (error) {
+    status.innerText = error.message;
+  }
+}
+</script>
+
+</body>
+</html>
