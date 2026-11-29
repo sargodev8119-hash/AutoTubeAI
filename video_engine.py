@@ -7,7 +7,7 @@ import subprocess
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-MAX_SIZE = 100 * 1024 * 1024
+MAX_SIZE = 20 * 1024 * 1024  # 20 MB
 
 
 def download_video(url):
@@ -27,17 +27,20 @@ def download_video(url):
 
             response.raise_for_status()
 
+            content_length = response.headers.get("content-length")
+
+            if content_length and int(content_length) > MAX_SIZE:
+                raise ValueError("ভিডিও ২০ MB-এর বেশি")
+
             with open(filename, "wb") as file:
-                for chunk in response.iter_content(256 * 1024):
+                for chunk in response.iter_content(128 * 1024):
                     if not chunk:
                         continue
 
                     total += len(chunk)
 
                     if total > MAX_SIZE:
-                        raise ValueError(
-                            "ভিডিও ১০০ MB-এর বেশি"
-                        )
+                        raise ValueError("ভিডিও ২০ MB-এর বেশি")
 
                     file.write(chunk)
 
@@ -73,11 +76,12 @@ def create_video(topic, script, voice_file, video_files):
         "-map", "0:v:0",
         "-map", "1:a:0",
         "-vf",
-        "scale=1280:720:force_original_aspect_ratio=decrease,"
-        "pad=1280:720:(ow-iw)/2:(oh-ih)/2",
+        "scale=854:480:force_original_aspect_ratio=decrease,"
+        "pad=854:480:(ow-iw)/2:(oh-ih)/2",
+        "-r", "24",
         "-c:v", "libx264",
         "-preset", "ultrafast",
-        "-crf", "28",
+        "-crf", "30",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "96k",
