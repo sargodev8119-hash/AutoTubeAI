@@ -1,16 +1,18 @@
 
 import os
 import re
-import math
 import glob
+import math
+import uuid
 import shutil
-import random
 import subprocess
+import requests
+
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 
 # ==========================================
-# AUTOTUBE AI - ADVANCED GRAPHICS ENGINE
+# AUTOTUBE AI - GRAPHICS VIDEO ENGINE
 # ==========================================
 
 WIDTH = 1280
@@ -20,38 +22,44 @@ FPS = 24
 UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+MAX_DOWNLOAD_SIZE = 20 * 1024 * 1024
 
-# ---------- FONT SYSTEM ----------
 
-def find_bengali_font():
-    possible_fonts = [
+# ==========================================
+# FONT
+# ==========================================
+
+def find_font():
+    paths = [
         "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansBengali[wght].ttf",
         "/usr/share/fonts/truetype/noto/NotoSansBengaliUI-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
 
-    for path in possible_fonts:
-        if os.path.exists(path):
+    for path in paths:
+        if os.path.isfile(path):
             return path
 
-    matches = glob.glob(
+    found = glob.glob(
         "/usr/share/fonts/**/*Bengali*.ttf",
         recursive=True
     )
 
-    if matches:
-        return matches[0]
+    if found:
+        return found[0]
 
-    raise RuntimeError(
-        "বাংলা ফন্ট পাওয়া যায়নি। Dockerfile-এ fonts-noto-core ইনস্টল করুন।"
-    )
+    return None
 
 
-FONT_PATH = find_bengali_font()
+FONT_PATH = find_font()
 
 
 def get_font(size):
+    if not FONT_PATH:
+        raise RuntimeError(
+            "বাংলা ফন্ট পাওয়া যায়নি। Dockerfile-এ fonts-noto-core ইনস্টল করুন।"
+        )
+
     try:
         return ImageFont.truetype(
             FONT_PATH,
@@ -62,77 +70,119 @@ def get_font(size):
         return ImageFont.truetype(FONT_PATH, size)
 
 
-# ---------- TEXT UTILITIES ----------
+# ==========================================
+# DOWNLOAD VIDEO
+# ==========================================
 
-def clean_text(text):
-    text = str(text or "")
-    text = re.sub(r"\s+", " ", text)
-    return text.strip()
+def download_video(url):
+    if not url or not url.startswith(("http://", "https://")):
+        raise ValueError("সঠিক ভিডিও URL দেওয়া হয়নি")
+
+    filename = "source_" + uuid.uuid4().hex + ".mp4"
+    output = os.path.join(UPLOAD_DIR, filename)
+
+    total = 0
+
+    try:
+        response = requests.get(
+            url,
+            stream=True,
+            timeout=(15, 60),
+            headers={"User-Agent": "Mozilla/5.0"}
+        )
+
+        response.raise_for_status()
+
+        with open(output, "wb") as file:
+            for chunk in response.iter_content(8192):
+                if not chunk:
+                    continue
+
+                total += len(chunk)
+
+                if total > MAX_DOWNLOAD_SIZE:
+                    raise ValueError(
+                        "ডাউনলোড ভিডিও 20 MB সীমা অতিক্রম করেছে"
+                    )
+
+                file.write(chunk)
+
+        if total == 0:
+            raise RuntimeError("ডাউনলোড করা ভিডিও খালি")
+
+        return output
+
+    except Exception:
+        if os.path.exists(output):
+            os.remove(output)
+        raise
+
+    finally:
+        if "response" in locals():
+            response.close()
+
+
+# ==========================================
+# TEXT PROCESSING
+# ==========================================
+
+def clean_text(value):
+    return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
 def split_script(script):
     script = clean_text(script)
 
     if not script:
-        return ["এই বিষয়টি সম্পর্কে আরও জানুন।"]
+        raise ValueError("স্ক্রিপ্ট খালি")
 
     sentences = re.split(
-        r"(?<=[।!?])\s+",
+        r"(?<=[।!?])\s*",
         script
     )
 
     sentences = [
-        s.strip()
-        for s in sentences
-        if s.strip()
+        x.strip()
+        for x in sentences
+        if x.strip()
     ]
 
-    if not sentences:
-        sentences = [script]
-
-    # খুব ছোট বাক্য একত্র করা
-    combined = []
-    temp = ""
+    scenes = []
+    current = ""
 
     for sentence in sentences:
-        if len(temp) < 55:
-            temp += " " + sentence
+        if len(current) + len(sentence) < 125:
+            current = (current + " " + sentence).strip()
         else:
-            if temp.strip():
-                combined.append(temp.strip())
-            temp = sentence
+            if current:
+                scenes.append(current)
+            current = sentence
 
-    if temp.strip():
-        combined.append(temp.strip())
+    if current:
+        scenes.append(current)
 
-    # 12টি দৃশ্যের মধ্যে ভাগ
-    if len(combined) > 12:
-        group_size = math.ceil(len(combined) / 12)
-        result = []
+    # 12টির বেশি দৃশ্য হলে একত্র করা
+    while len(scenes) > 12:
+        new_scenes = []
 
-        for i in range(0, len(combined), group_size):
-            result.append(
-                " ".join(combined[i:i + group_size])
-            )
+        for i in range(0, len(scenes), 2):
+            group = scenes[i:i + 2]
+            new_scenes.append(" ".join(group))
 
-        combined = result
+        scenes = new_scenes
 
-    return combined[:12]
+    return scenes
 
 
 def wrap_text(draw, text, font, max_width):
-    words = clean_text(text).split(" ")
+    words = text.split()
     lines = []
     current = ""
 
     for word in words:
-        test = current + " " + word if current else word
+        test = (current + " " + word).strip()
 
-        box = draw.textbbox(
-            (0, 0),
-            test,
-            font=font
-        )
+        box = draw.textbbox((0, 0), test, font=font)
 
         if box[2] - box[0] <= max_width:
             current = test
@@ -147,14 +197,14 @@ def wrap_text(draw, text, font, max_width):
     return lines
 
 
-def draw_centered_text(
+def draw_text_block(
     draw,
     text,
-    y,
     font,
+    y,
     fill,
-    max_width=950,
-    spacing=22
+    max_width=1050,
+    spacing=20
 ):
     lines = wrap_text(
         draw,
@@ -164,16 +214,10 @@ def draw_centered_text(
     )
 
     for line in lines:
-        box = draw.textbbox(
-            (0, 0),
-            line,
-            font=font,
-            stroke_width=0
-        )
+        box = draw.textbbox((0, 0), line, font=font)
+        text_width = box[2] - box[0]
 
-        width = box[2] - box[0]
-
-        x = (WIDTH - width) // 2
+        x = (WIDTH - text_width) // 2
 
         draw.text(
             (x, y),
@@ -181,7 +225,7 @@ def draw_centered_text(
             font=font,
             fill=fill,
             stroke_width=1,
-            stroke_fill=(10, 15, 35)
+            stroke_fill=(5, 10, 25)
         )
 
         y += box[3] - box[1] + spacing
@@ -189,89 +233,74 @@ def draw_centered_text(
     return y
 
 
-# ---------- BACKGROUND DESIGN ----------
+# ==========================================
+# BACKGROUND
+# ==========================================
 
 PALETTES = [
-    ((5, 12, 38), (20, 48, 95), (45, 190, 230)),
-    ((18, 8, 43), (57, 25, 100), (180, 90, 255)),
-    ((5, 30, 35), (12, 85, 85), (30, 230, 180)),
-    ((35, 12, 22), (100, 30, 55), (255, 120, 90)),
-    ((8, 18, 45), (30, 45, 110), (100, 160, 255)),
-    ((30, 20, 5), (100, 65, 20), (255, 190, 70)),
+    ((5, 12, 35), (20, 55, 100), (40, 190, 255)),
+    ((18, 8, 42), (65, 25, 100), (190, 90, 255)),
+    ((5, 30, 35), (15, 85, 80), (40, 230, 180)),
+    ((35, 10, 25), (100, 30, 55), (255, 125, 95)),
+    ((8, 18, 45), (30, 45, 110), (110, 170, 255)),
+    ((35, 22, 5), (100, 65, 20), (255, 190, 70)),
 ]
 
 
 def make_background(index):
-    c1, c2, accent = PALETTES[index % len(PALETTES)]
+    top, bottom, accent = PALETTES[
+        index % len(PALETTES)
+    ]
 
-    image = Image.new(
-        "RGB",
-        (WIDTH, HEIGHT)
+    image = Image.new("RGB", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(image)
+
+    # Smooth vertical gradient
+    for y in range(HEIGHT):
+        t = y / HEIGHT
+
+        color = tuple(
+            int(top[i] * (1 - t) + bottom[i] * t)
+            for i in range(3)
+        )
+
+        draw.line(
+            (0, y, WIDTH, y),
+            fill=color
+        )
+
+    # Soft glow
+    glow = Image.new(
+        "RGBA",
+        (WIDTH, HEIGHT),
+        (0, 0, 0, 0)
     )
 
-    pixels = image.load()
+    gd = ImageDraw.Draw(glow)
 
-    for y in range(HEIGHT):
-        ratio = y / HEIGHT
+    gd.ellipse(
+        (790, 100, 1320, 620),
+        fill=(*accent, 65)
+    )
 
-        for x in range(WIDTH):
-            glow = max(
-                0,
-                1 - math.sqrt(
-                    ((x - WIDTH * 0.75) / WIDTH) ** 2 +
-                    ((y - HEIGHT * 0.25) / HEIGHT) ** 2
-                )
-            ) * 0.12
+    glow = glow.filter(
+        ImageFilter.GaussianBlur(100)
+    )
 
-            r = int(
-                c1[0] * (1 - ratio) +
-                c2[0] * ratio +
-                accent[0] * glow
-            )
-
-            g = int(
-                c1[1] * (1 - ratio) +
-                c2[1] * ratio +
-                accent[1] * glow
-            )
-
-            b = int(
-                c1[2] * (1 - ratio) +
-                c2[2] * ratio +
-                accent[2] * glow
-            )
-
-            pixels[x, y] = (
-                min(255, r),
-                min(255, g),
-                min(255, b)
-            )
+    image = Image.alpha_composite(
+        image.convert("RGBA"),
+        glow
+    ).convert("RGB")
 
     return image, accent
 
 
-# ---------- GRAPHICS ELEMENTS ----------
+# ==========================================
+# GRAPHIC ELEMENTS
+# ==========================================
 
-def draw_grid(draw, accent):
-    for x in range(0, WIDTH, 55):
-        draw.line(
-            (x, 0, x, HEIGHT),
-            fill=(accent[0] // 5, accent[1] // 5, accent[2] // 5),
-            width=1
-        )
-
-    for y in range(0, HEIGHT, 55):
-        draw.line(
-            (0, y, WIDTH, y),
-            fill=(accent[0] // 6, accent[1] // 6, accent[2] // 6),
-            width=1
-        )
-
-
-def draw_globe(draw, accent, index):
-    cx = 1030
-    cy = 350
-    radius = 175
+def draw_globe(draw, accent):
+    cx, cy, radius = 1010, 390, 165
 
     draw.ellipse(
         (
@@ -286,9 +315,9 @@ def draw_globe(draw, accent, index):
 
     draw.ellipse(
         (
-            cx - radius * 0.55,
+            cx - 80,
             cy - radius,
-            cx + radius * 0.55,
+            cx + 80,
             cy + radius
         ),
         outline=accent,
@@ -298,9 +327,9 @@ def draw_globe(draw, accent, index):
     draw.ellipse(
         (
             cx - radius,
-            cy - radius * 0.42,
+            cy - 65,
             cx + radius,
-            cy + radius * 0.42
+            cy + 65
         ),
         outline=accent,
         width=3
@@ -309,32 +338,21 @@ def draw_globe(draw, accent, index):
     draw.arc(
         (
             cx - radius,
-            cy - radius * 0.75,
+            cy - radius,
             cx + radius,
-            cy + radius * 0.75
+            cy + radius
         ),
-        0,
-        360,
-        fill=accent,
-        width=2
+        30,
+        150,
+        fill=(255, 255, 255),
+        width=3
     )
-
-    for i in range(8):
-        angle = math.radians(index * 20 + i * 45)
-
-        x = cx + math.cos(angle) * radius
-        y = cy + math.sin(angle) * radius
-
-        draw.ellipse(
-            (x - 5, y - 5, x + 5, y + 5),
-            fill=(255, 255, 255)
-        )
 
 
 def draw_radar(draw, accent):
-    cx, cy = 1030, 355
+    cx, cy = 1010, 385
 
-    for radius in (65, 115, 165):
+    for radius in [55, 105, 155]:
         draw.ellipse(
             (
                 cx - radius,
@@ -359,45 +377,42 @@ def draw_radar(draw, accent):
     )
 
     draw.line(
-        (cx, cy, cx + 130, cy - 120),
+        (cx, cy, cx + 120, cy - 110),
         fill=(255, 255, 255),
         width=5
     )
 
-    for x, y in [(950, 300), (1100, 400), (1000, 440)]:
+    for x, y in [
+        (950, 300),
+        (1100, 420),
+        (1010, 480)
+    ]:
         draw.ellipse(
-            (x - 9, y - 9, x + 9, y + 9),
+            (x - 7, y - 7, x + 7, y + 7),
             fill=(255, 255, 255)
         )
 
 
-def draw_infographic(draw, accent, index):
-    base_y = 570
-    heights = [120, 210, 160, 290, 230, 340]
+def draw_bars(draw, accent):
+    heights = [110, 180, 145, 250, 205, 315]
 
     for i, height in enumerate(heights):
-        x = 770 + i * 65
+        x = 800 + i * 60
 
         draw.rounded_rectangle(
             (
                 x,
-                base_y - height,
-                x + 35,
-                base_y
+                575 - height,
+                x + 32,
+                575
             ),
-            radius=12,
+            radius=10,
             fill=accent
         )
 
     draw.line(
-        (745, base_y, 1190, base_y),
-        fill=(220, 230, 255),
-        width=3
-    )
-
-    draw.line(
-        (745, 190, 745, base_y),
-        fill=(220, 230, 255),
+        (775, 575, 1190, 575),
+        fill=(255, 255, 255),
         width=3
     )
 
@@ -406,19 +421,24 @@ def draw_timeline(draw, accent):
     y = 390
 
     draw.line(
-        (760, y, 1180, y),
+        (770, y, 1190, y),
         fill=accent,
-        width=7
+        width=6
     )
 
     for i in range(5):
-        x = 770 + i * 100
+        x = 780 + i * 100
 
         draw.ellipse(
-            (x - 15, y - 15, x + 15, y + 15),
+            (
+                x - 14,
+                y - 14,
+                x + 14,
+                y + 14
+            ),
             fill=(255, 255, 255),
             outline=accent,
-            width=5
+            width=4
         )
 
         draw.line(
@@ -428,37 +448,36 @@ def draw_timeline(draw, accent):
         )
 
 
-def draw_tech_panels(draw, accent):
+def draw_panels(draw, accent):
     boxes = [
-        (790, 210, 960, 330),
-        (990, 210, 1170, 330),
-        (790, 365, 960, 485),
-        (990, 365, 1170, 485)
+        (790, 230, 960, 350),
+        (990, 230, 1170, 350),
+        (790, 390, 960, 510),
+        (990, 390, 1170, 510)
     ]
 
-    for i, box in enumerate(boxes):
+    for box in boxes:
         draw.rounded_rectangle(
             box,
             radius=20,
+            fill=(15, 25, 60),
             outline=accent,
-            width=4,
-            fill=(15, 25, 60)
+            width=4
         )
 
         x1, y1, x2, y2 = box
+        cx = (x1 + x2) // 2
+        cy = (y1 + y2) // 2
 
         draw.ellipse(
-            (
-                (x1 + x2) // 2 - 20,
-                (y1 + y2) // 2 - 20,
-                (x1 + x2) // 2 + 20,
-                (y1 + y2) // 2 + 20
-            ),
+            (cx - 20, cy - 20, cx + 20, cy + 20),
             fill=accent
         )
 
 
-# ---------- SCENE GENERATOR ----------
+# ==========================================
+# SCENE CREATION
+# ==========================================
 
 def create_scene(
     topic,
@@ -468,130 +487,112 @@ def create_scene(
     output_path
 ):
     image, accent = make_background(index)
-
     draw = ImageDraw.Draw(image)
 
-    draw_grid(draw, accent)
+    # Background grid
+    for x in range(0, WIDTH, 70):
+        draw.line(
+            (x, 0, x, HEIGHT),
+            fill=(25, 35, 65),
+            width=1
+        )
 
-    # Decorative glow circles
-    glow = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
+    for y in range(0, HEIGHT, 70):
+        draw.line(
+            (0, y, WIDTH, y),
+            fill=(25, 35, 65),
+            width=1
+        )
 
-    gd.ellipse(
-        (850, 150, 1250, 550),
-        fill=(*accent, 35)
-    )
+    # Different graphic designs
+    style = index % 5
 
-    glow = glow.filter(
-        ImageFilter.GaussianBlur(70)
-    )
-
-    image = Image.alpha_composite(
-        image.convert("RGBA"),
-        glow
-    ).convert("RGB")
-
-    draw = ImageDraw.Draw(image)
-
-    # Different graphics per scene
-    graphics_type = index % 5
-
-    if graphics_type == 0:
-        draw_globe(draw, accent, index)
-
-    elif graphics_type == 1:
+    if style == 0:
+        draw_globe(draw, accent)
+    elif style == 1:
         draw_radar(draw, accent)
-
-    elif graphics_type == 2:
-        draw_infographic(draw, accent, index)
-
-    elif graphics_type == 3:
+    elif style == 2:
+        draw_bars(draw, accent)
+    elif style == 3:
         draw_timeline(draw, accent)
-
     else:
-        draw_tech_panels(draw, accent)
+        draw_panels(draw, accent)
 
-    # Top branding
-    small_font = get_font(23)
-    title_font = get_font(43)
-    body_font = get_font(39)
-
+    # Branding
     draw.rounded_rectangle(
-        (55, 42, 340, 90),
-        radius=20,
-        fill=(10, 20, 50),
+        (50, 40, 325, 90),
+        radius=18,
+        fill=(10, 20, 45),
         outline=accent,
         width=2
     )
 
     draw.text(
-        (75, 48),
+        (70, 49),
         "AUTOTUBE AI",
-        font=small_font,
+        font=get_font(23),
         fill=(255, 255, 255)
     )
 
-    # Scene number
-    number_font = get_font(30)
-
+    # Scene counter
     draw.text(
-        (1110, 55),
+        (1100, 55),
         f"{index + 1:02d}/{total:02d}",
-        font=number_font,
+        font=get_font(28),
         fill=accent
     )
 
-    # Main topic
-    draw_centered_text(
+    # Topic
+    draw_text_block(
         draw,
-        topic[:75],
-        145,
-        title_font,
+        topic[:80],
+        get_font(42),
+        140,
         (255, 255, 255),
-        max_width=1080,
-        spacing=15
+        1100,
+        12
     )
 
-    # Accent line
+    # Divider
     draw.rounded_rectangle(
-        (120, 265, 1160, 272),
+        (110, 260, 1170, 267),
         radius=4,
         fill=accent
     )
 
-    # Main scene text
-    draw_centered_text(
+    # Main text
+    draw_text_block(
         draw,
         text,
-        325,
-        body_font,
-        (245, 248, 255),
-        max_width=1050,
-        spacing=25
+        get_font(38),
+        320,
+        (250, 250, 255),
+        1050,
+        24
     )
 
-    # Bottom progress line
+    # Bottom progress
     draw.rounded_rectangle(
-        (60, 660, 1220, 670),
+        (55, 660, 1225, 670),
         radius=5,
-        fill=(50, 60, 90)
+        fill=(50, 60, 85)
     )
 
-    progress_width = int(
-        1160 * ((index + 1) / total)
+    progress = int(
+        1170 * (index + 1) / total
     )
 
     draw.rounded_rectangle(
-        (60, 660, 60 + progress_width, 670),
+        (55, 660, 55 + progress, 670),
         radius=5,
         fill=accent
     )
 
     draw.text(
-        (60, 680),
-        "DOCUMENTARY • BANGLA",
+        (55, 680),
+        "BANGLA DOCUMENTARY",
         font=get_font(17),
-        fill=(190, 205, 230)
+        fill=(200, 210, 230)
     )
 
     image.save(
@@ -603,7 +604,9 @@ def create_scene(
     return output_path
 
 
-# ---------- VIDEO DURATION ----------
+# ==========================================
+# AUDIO DURATION
+# ==========================================
 
 def get_audio_duration(audio_file):
     result = subprocess.run(
@@ -616,13 +619,16 @@ def get_audio_duration(audio_file):
         ],
         capture_output=True,
         text=True,
-        check=True
+        check=True,
+        timeout=30
     )
 
-    return max(5.0, float(result.stdout.strip()))
+    return float(result.stdout.strip())
 
 
-# ---------- MAIN VIDEO CREATOR ----------
+# ==========================================
+# MAIN VIDEO ENGINE
+# ==========================================
 
 def create_video(
     topic,
@@ -641,48 +647,40 @@ def create_video(
         raise ValueError("ভিডিওর বিষয় দেওয়া হয়নি")
 
     if not script:
-        raise ValueError("ভিডিওর স্ক্রিপ্ট খালি")
+        raise ValueError("ভিডিওর স্ক্রিপ্ট পাওয়া যায়নি")
 
-    if not voice_file or not os.path.exists(voice_file):
-        raise FileNotFoundError("ভয়েস ফাইল পাওয়া যায়নি")
+    if not voice_file or not os.path.isfile(voice_file):
+        raise FileNotFoundError("বাংলা ভয়েস ফাইল পাওয়া যায়নি")
 
     if not shutil.which("ffmpeg"):
-        raise RuntimeError("FFmpeg ইনস্টল করা নেই")
+        raise RuntimeError("FFmpeg পাওয়া যায়নি")
 
     if not shutil.which("ffprobe"):
         raise RuntimeError("FFprobe পাওয়া যায়নি")
 
     duration = get_audio_duration(voice_file)
 
-    # ১-২ মিনিটের স্ক্রিপ্ট অনুযায়ী দৃশ্য
+    if duration <= 0:
+        raise ValueError("ভয়েসের দৈর্ঘ্য সঠিক নয়")
+
     scenes = split_script(script)
-
-    if len(scenes) < 8 and duration >= 45:
-        words = script.split()
-        target = min(10, max(8, len(scenes) + 2))
-        chunk_size = max(1, math.ceil(len(words) / target))
-
-        scenes = [
-            " ".join(words[i:i + chunk_size])
-            for i in range(0, len(words), chunk_size)
-        ]
 
     total = len(scenes)
 
-    # প্রতিটি দৃশ্যের সময় শব্দের অনুপাতে
+    # Scene duration based on word count
     weights = [
         max(1, len(scene.split()))
         for scene in scenes
     ]
 
-    total_weight = sum(weights)
+    weight_total = sum(weights)
 
     durations = [
-        duration * weight / total_weight
+        duration * weight / weight_total
         for weight in weights
     ]
 
-    job_id = os.urandom(5).hex()
+    job_id = uuid.uuid4().hex
 
     work_dir = os.path.join(
         UPLOAD_DIR,
@@ -696,55 +694,50 @@ def create_video(
         "autotube_" + job_id + ".mp4"
     )
 
-    image_files = []
-
     try:
-        # সব দৃশ্যের গ্রাফিক্স তৈরি
-        for index, scene_text in enumerate(scenes):
+        # Generate all graphics
+        images = []
+
+        for i, scene in enumerate(scenes):
             image_path = os.path.join(
                 work_dir,
-                f"scene_{index:02d}.png"
+                f"scene_{i:02d}.png"
             )
 
             create_scene(
                 topic,
-                scene_text,
-                index,
+                scene,
+                i,
                 total,
                 image_path
             )
 
-            image_files.append(image_path)
+            images.append(image_path)
 
-        # FFmpeg command
+        # FFmpeg inputs
         command = ["ffmpeg", "-y"]
 
         for image_path, scene_duration in zip(
-            image_files,
+            images,
             durations
         ):
-            command += [
+            command.extend([
                 "-loop", "1",
                 "-framerate", str(FPS),
-                "-t", str(scene_duration),
+                "-t", f"{scene_duration:.3f}",
                 "-i", image_path
-            ]
+            ])
 
-        audio_index = len(image_files)
+        audio_index = len(images)
 
-        command += [
+        command.extend([
             "-i", voice_file
-        ]
+        ])
 
-        # Scene filters
+        # Scene animation and concatenation
         filters = []
 
         for i, scene_duration in enumerate(durations):
-            frames = max(
-                1,
-                int(scene_duration * FPS)
-            )
-
             filters.append(
                 f"[{i}:v]"
                 f"zoompan="
@@ -754,23 +747,25 @@ def create_video(
                 f"d=1:"
                 f"s={WIDTH}x{HEIGHT}:"
                 f"fps={FPS},"
-                f"trim=end_frame={frames},"
+                f"trim=duration={scene_duration:.3f},"
                 f"setpts=PTS-STARTPTS,"
                 f"setsar=1,"
                 f"format=yuv420p"
                 f"[v{i}]"
             )
 
-        inputs = "".join(
+        video_inputs = "".join(
             f"[v{i}]"
             for i in range(total)
         )
 
         filters.append(
-            f"{inputs}concat=n={total}:v=1:a=0[vout]"
+            f"{video_inputs}"
+            f"concat=n={total}:v=1:a=0"
+            f"[vout]"
         )
 
-        command += [
+        command.extend([
             "-filter_complex",
             ";".join(filters),
 
@@ -779,7 +774,7 @@ def create_video(
 
             "-c:v", "libx264",
             "-preset", "ultrafast",
-            "-crf", "26",
+            "-crf", "27",
 
             "-pix_fmt", "yuv420p",
             "-r", str(FPS),
@@ -787,11 +782,11 @@ def create_video(
             "-c:a", "aac",
             "-b:a", "128k",
 
-            "-t", str(duration),
+            "-t", f"{duration:.3f}",
             "-movflags", "+faststart",
 
             output_file
-        ]
+        ])
 
         result = subprocess.run(
             command,
@@ -801,17 +796,18 @@ def create_video(
         )
 
         if result.returncode != 0:
-            error = result.stderr[-2500:]
-
             raise RuntimeError(
-                "ভিডিও তৈরি করতে FFmpeg সমস্যা হয়েছে:\n" + error
+                "FFmpeg ভিডিও তৈরি করতে পারেনি:\n" +
+                result.stderr[-3500:]
             )
 
-        if not os.path.exists(output_file):
-            raise RuntimeError("ভিডিও ফাইল তৈরি হয়নি")
-
-        if os.path.getsize(output_file) < 10000:
-            raise RuntimeError("ভিডিও ফাইল অসম্পূর্ণ")
+        if (
+            not os.path.isfile(output_file)
+            or os.path.getsize(output_file) < 10000
+        ):
+            raise RuntimeError(
+                "তৈরি ভিডিও ফাইল অসম্পূর্ণ"
+            )
 
         return output_file
 
@@ -820,56 +816,3 @@ def create_video(
             work_dir,
             ignore_errors=True
         )
-
-
-def download_video(url):
-    import requests
-    import uuid
-
-    os.makedirs("uploads", exist_ok=True)
-
-    output_path = os.path.join(
-        "uploads",
-        "source_" + uuid.uuid4().hex + ".mp4"
-    )
-
-    max_size = 20 * 1024 * 1024
-
-    try:
-        response = requests.get(
-            url,
-            stream=True,
-            timeout=60
-        )
-
-        response.raise_for_status()
-
-        total_size = 0
-
-        with open(output_path, "wb") as file:
-            for chunk in response.iter_content(
-                chunk_size=8192
-            ):
-                if not chunk:
-                    continue
-
-                total_size += len(chunk)
-
-                if total_size > max_size:
-                    raise ValueError(
-                        "ভিডিও 20 MB সীমা অতিক্রম করেছে"
-                    )
-
-                file.write(chunk)
-
-        if total_size == 0:
-            raise ValueError("ভিডিও ফাইল খালি")
-
-        return output_path
-
-    except Exception:
-        if os.path.exists(output_path):
-            os.remove(output_path)
-
-        raise
-                
