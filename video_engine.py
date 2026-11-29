@@ -7,6 +7,8 @@ import subprocess
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+MAX_SIZE = 100 * 1024 * 1024
+
 
 def download_video(url):
     filename = os.path.join(
@@ -14,39 +16,48 @@ def download_video(url):
         f"{uuid.uuid4().hex}.mp4"
     )
 
-    response = requests.get(
-        url,
-        stream=True,
-        timeout=60
-    )
-    response.raise_for_status()
-
     total = 0
-    max_size = 50 * 1024 * 1024
 
-    with open(filename, "wb") as file:
-        for chunk in response.iter_content(1024 * 256):
-            if not chunk:
-                continue
+    try:
+        with requests.get(
+            url,
+            stream=True,
+            timeout=(20, 90)
+        ) as response:
 
-            total += len(chunk)
+            response.raise_for_status()
 
-            if total > max_size:
-                file.close()
-                os.remove(filename)
-                raise ValueError("ভিডিও ফাইল অনেক বড়")
+            with open(filename, "wb") as file:
+                for chunk in response.iter_content(256 * 1024):
+                    if not chunk:
+                        continue
 
-            file.write(chunk)
+                    total += len(chunk)
 
-    return filename
+                    if total > MAX_SIZE:
+                        raise ValueError(
+                            "ভিডিও ১০০ MB-এর বেশি"
+                        )
+
+                    file.write(chunk)
+
+        if total == 0:
+            raise ValueError("ভিডিও ফাইল খালি")
+
+        return filename
+
+    except Exception:
+        if os.path.exists(filename):
+            os.remove(filename)
+        raise
 
 
 def create_video(topic, script, voice_file, video_files):
-    if not os.path.exists(voice_file):
+    if not os.path.isfile(voice_file):
         raise FileNotFoundError("Voice file পাওয়া যায়নি")
 
     if not video_files:
-        raise ValueError("কোনো ভিডিও ক্লিপ পাওয়া যায়নি")
+        raise ValueError("ভিডিও ক্লিপ পাওয়া যায়নি")
 
     output = os.path.join(
         UPLOAD_FOLDER,
@@ -66,20 +77,31 @@ def create_video(topic, script, voice_file, video_files):
         "pad=1280:720:(ow-iw)/2:(oh-ih)/2",
         "-c:v", "libx264",
         "-preset", "ultrafast",
+        "-crf", "28",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
-        "-b:a", "128k",
+        "-b:a", "96k",
         "-af", "apad",
         "-t", "60",
         "-movflags", "+faststart",
         output
     ]
 
-    subprocess.run(
-        command,
-        check=True,
-        timeout=300
-    )
+    try:
+        subprocess.run(
+            command,
+            check=True,
+            timeout=300,
+            capture_output=True,
+            text=True
+        )
 
-    return output
-    
+        if not os.path.isfile(output):
+            raise RuntimeError("ভিডিও তৈরি হয়নি")
+
+        return output
+
+    except Exception:
+        if os.path.exists(output):
+            os.remove(output)
+        raise
