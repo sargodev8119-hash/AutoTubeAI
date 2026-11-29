@@ -4,12 +4,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AutoTube AI Video Generator</title>
+<title>AutoTube AI</title>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   background: #101827;
@@ -23,9 +21,7 @@ body {
   margin: auto;
 }
 
-h2 {
-  color: #3985ff;
-}
+h2 { color: #3985ff; }
 
 input, textarea {
   width: 100%;
@@ -38,25 +34,26 @@ input, textarea {
   font-size: 16px;
 }
 
-textarea {
-  height: 180px;
-  resize: vertical;
-}
+textarea { height: 180px; }
 
 button {
   width: 100%;
   padding: 15px;
   background: #3985ff;
   color: white;
-  border: none;
+  border: 0;
   border-radius: 10px;
   font-size: 17px;
-  font-weight: bold;
+}
+
+button:disabled {
+  opacity: .5;
 }
 
 #status {
   margin-top: 20px;
-  line-height: 1.6;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 
 .download {
@@ -69,6 +66,13 @@ button {
   margin-top: 15px;
   text-decoration: none;
 }
+
+video {
+  display: none;
+  width: 100%;
+  margin-top: 20px;
+  border-radius: 10px;
+}
 </style>
 </head>
 
@@ -80,13 +84,10 @@ button {
 <p>বাংলা Documentary Video Generator</p>
 
 <label>ভিডিওর বিষয়</label>
-<input
-  id="topic"
-  placeholder="যেমন: সুন্দরবনের রহস্য"
->
+<input id="topic" placeholder="যেমন: Nature">
 
 <label>বাংলা স্ক্রিপ্ট</label>
-<textarea id="script">বাংলাদেশের দক্ষিণাঞ্চলে অবস্থিত সুন্দরবন পৃথিবীর অন্যতম বৃহৎ ম্যানগ্রোভ বন। এখানে রয়েল বেঙ্গল টাইগারসহ অসংখ্য বন্য প্রাণীর বাস। সুন্দরবন আমাদের পরিবেশ ও জীববৈচিত্র্য রক্ষায় গুরুত্বপূর্ণ ভূমিকা পালন করে।</textarea>
+<textarea id="script">বাংলাদেশ একটি সুন্দর দেশ। এখানে রয়েছে অসংখ্য নদী, পাহাড় ও প্রাকৃতিক সৌন্দর্য। আমাদের প্রকৃতি ও পরিবেশ রক্ষা করা সবার দায়িত্ব।</textarea>
 
 <button id="generateBtn" onclick="generateVideo()">
 ভিডিও তৈরি করুন
@@ -94,7 +95,9 @@ button {
 
 <p id="status"></p>
 
-<a id="download" class="download" target="_blank">
+<video id="player" controls></video>
+
+<a id="download" class="download">
 ভিডিও ডাউনলোড করুন
 </a>
 
@@ -103,14 +106,17 @@ button {
 <script>
 const API = "https://autotubeai.onrender.com";
 
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
+
 async function generateVideo() {
   const topic = document.getElementById("topic").value.trim();
   const script = document.getElementById("script").value.trim();
+
   const status = document.getElementById("status");
   const button = document.getElementById("generateBtn");
   const download = document.getElementById("download");
-
-  download.style.display = "none";
+  const player = document.getElementById("player");
 
   if (!topic || !script) {
     status.innerText = "বিষয় ও স্ক্রিপ্ট লিখুন।";
@@ -118,33 +124,75 @@ async function generateVideo() {
   }
 
   button.disabled = true;
-  button.innerText = "ভিডিও তৈরি হচ্ছে...";
-  status.innerText = "সার্ভারে অনুরোধ পাঠানো হয়েছে। অপেক্ষা করুন...";
+  button.innerText = "কাজ চলছে...";
+  download.style.display = "none";
+  player.style.display = "none";
 
   try {
+    status.innerText = "সার্ভারের সঙ্গে সংযোগ হচ্ছে...";
+
     const response = await fetch(API + "/generate", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        topic: topic,
-        script: script
-      })
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({topic, script})
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "ভিডিও তৈরি হয়নি");
+      throw new Error(data.error || "অনুরোধ ব্যর্থ হয়েছে");
     }
 
-    const videoUrl = API + data.video_url;
+    const jobId = data.job_id;
 
-    status.innerText = "ভিডিও তৈরি হয়েছে!";
+    if (!jobId) {
+      throw new Error("Job ID পাওয়া যায়নি");
+    }
 
-    download.href = videoUrl;
-    download.style.display = "block";
+    status.innerText = "ভিডিও তৈরির কাজ শুরু হয়েছে...";
+
+    let finished = false;
+    const deadline = Date.now() + 10 * 60 * 1000;
+
+    while (!finished && Date.now() < deadline) {
+      await sleep(3000);
+
+      const check = await fetch(
+        API + "/job/" + encodeURIComponent(jobId)
+      );
+
+      const job = await check.json();
+
+      if (!check.ok) {
+        throw new Error(job.error || "Job পরীক্ষা করা যায়নি");
+      }
+
+      status.innerText = job.message || "ভিডিও তৈরি হচ্ছে...";
+
+      if (job.status === "completed") {
+        const videoUrl = API + job.video_url;
+
+        player.src = videoUrl;
+        player.style.display = "block";
+
+        download.href = videoUrl;
+        download.download = "AutoTubeAI.mp4";
+        download.style.display = "block";
+
+        status.innerText = "ভিডিও তৈরি সম্পন্ন হয়েছে!";
+        finished = true;
+      }
+
+      if (job.status === "failed") {
+        throw new Error(job.error || job.message);
+      }
+    }
+
+    if (!finished) {
+      throw new Error(
+        "অনেক সময় লাগছে। Render সার্ভারের অবস্থা পরীক্ষা করুন।"
+      );
+    }
 
   } catch (error) {
     status.innerText = "সমস্যা: " + error.message;
@@ -157,4 +205,3 @@ async function generateVideo() {
 
 </body>
 </html>
-
