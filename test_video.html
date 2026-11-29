@@ -5,81 +5,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoTube AI</title>
-
 <style>
-* { box-sizing: border-box; }
-
-body {
-  background: #101827;
-  color: white;
-  font-family: Arial, sans-serif;
-  padding: 20px;
-}
-
-.container {
-  max-width: 500px;
-  margin: auto;
-}
-
-h2 { color: #3985ff; }
-
-input, textarea {
-  width: 100%;
-  padding: 14px;
-  margin: 10px 0;
-  border: 1px solid #334155;
-  border-radius: 10px;
-  background: #1e293b;
-  color: white;
-  font-size: 16px;
-}
-
-textarea { height: 180px; }
-
-button {
-  width: 100%;
-  padding: 15px;
-  background: #3985ff;
-  color: white;
-  border: 0;
-  border-radius: 10px;
-  font-size: 17px;
-}
-
-button:disabled {
-  opacity: .5;
-}
-
-#status {
-  margin-top: 20px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-
-.download {
-  display: none;
-  background: #16a34a;
-  color: white;
-  padding: 15px;
-  text-align: center;
-  border-radius: 10px;
-  margin-top: 15px;
-  text-decoration: none;
-}
-
-video {
-  display: none;
-  width: 100%;
-  margin-top: 20px;
-  border-radius: 10px;
-}
+*{box-sizing:border-box}
+body{background:#101827;color:white;font-family:Arial;padding:20px}
+.container{max-width:500px;margin:auto}
+h2{color:#3985ff}
+input,textarea{width:100%;padding:14px;margin:10px 0;border:1px solid #334155;border-radius:10px;background:#1e293b;color:white;font-size:16px}
+textarea{height:180px}
+button,.download{display:block;width:100%;padding:15px;background:#3985ff;color:white;border:0;border-radius:10px;font-size:17px;text-align:center;text-decoration:none;margin-top:15px}
+button:disabled{opacity:.5}
+#status{margin-top:20px;line-height:1.7;overflow-wrap:anywhere}
+.download{display:none;background:#16a34a}
+video{display:none;width:100%;margin-top:20px;border-radius:10px}
 </style>
 </head>
-
 <body>
-
 <div class="container">
-
 <h2>🎬 AutoTube AI</h2>
 <p>বাংলা Documentary Video Generator</p>
 
@@ -89,119 +30,88 @@ video {
 <label>বাংলা স্ক্রিপ্ট</label>
 <textarea id="script">বাংলাদেশ একটি সুন্দর দেশ। এখানে রয়েছে অসংখ্য নদী, পাহাড় ও প্রাকৃতিক সৌন্দর্য। আমাদের প্রকৃতি ও পরিবেশ রক্ষা করা সবার দায়িত্ব।</textarea>
 
-<button id="generateBtn" onclick="generateVideo()">
-ভিডিও তৈরি করুন
-</button>
-
+<button id="generateBtn" onclick="generateVideo()">ভিডিও তৈরি করুন</button>
 <p id="status"></p>
-
 <video id="player" controls></video>
-
-<a id="download" class="download">
-ভিডিও ডাউনলোড করুন
-</a>
-
+<a id="download" class="download">ভিডিও ডাউনলোড করুন</a>
 </div>
 
 <script>
-const API = "https://autotubeai.onrender.com";
+const API="https://autotubeai.onrender.com";
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-const sleep = ms =>
-  new Promise(resolve => setTimeout(resolve, ms));
+async function generateVideo(){
+ const topic=document.getElementById("topic").value.trim();
+ const script=document.getElementById("script").value.trim();
+ const status=document.getElementById("status");
+ const button=document.getElementById("generateBtn");
+ const download=document.getElementById("download");
+ const player=document.getElementById("player");
 
-async function generateVideo() {
-  const topic = document.getElementById("topic").value.trim();
-  const script = document.getElementById("script").value.trim();
+ if(!topic||!script){status.innerText="বিষয় ও স্ক্রিপ্ট লিখুন।";return;}
 
-  const status = document.getElementById("status");
-  const button = document.getElementById("generateBtn");
-  const download = document.getElementById("download");
-  const player = document.getElementById("player");
+ button.disabled=true;
+ button.innerText="কাজ চলছে...";
+ download.style.display="none";
+ player.style.display="none";
 
-  if (!topic || !script) {
-    status.innerText = "বিষয় ও স্ক্রিপ্ট লিখুন।";
-    return;
+ try{
+  status.innerText="সার্ভারে সংযোগ হচ্ছে...";
+
+  const response=await fetch(API+"/generate",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({topic,script})
+  });
+
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"অনুরোধ ব্যর্থ");
+  if(!data.job_id)throw new Error("Job ID পাওয়া যায়নি");
+
+  const jobId=data.job_id;
+  const deadline=Date.now()+10*60*1000;
+  let finished=false;
+
+  while(Date.now()<deadline){
+   await sleep(3000);
+
+   const check=await fetch(API+"/job/"+encodeURIComponent(jobId));
+   const job=await check.json();
+
+   if(!check.ok)throw new Error(job.error||"Job পরীক্ষা ব্যর্থ");
+
+   status.innerText=job.message||"ভিডিও তৈরি হচ্ছে...";
+
+   if(job.status==="failed"){
+    throw new Error(job.error||job.message);
+   }
+
+   if(job.status==="completed"){
+    if(!job.video_url)throw new Error("ভিডিওর ঠিকানা পাওয়া যায়নি");
+
+    const videoUrl=new URL(job.video_url,API).href;
+
+    player.src=videoUrl;
+    player.style.display="block";
+    download.href=videoUrl;
+    download.download="AutoTubeAI.mp4";
+    download.style.display="block";
+
+    status.innerText="ভিডিও তৈরি সম্পন্ন হয়েছে!";
+    finished=true;
+    break;
+   }
   }
 
-  button.disabled = true;
-  button.innerText = "কাজ চলছে...";
-  download.style.display = "none";
-  player.style.display = "none";
+  if(!finished)throw new Error("সময় শেষ হয়েছে। আবার চেষ্টা করুন।");
 
-  try {
-    status.innerText = "সার্ভারের সঙ্গে সংযোগ হচ্ছে...";
+ }catch(error){
+  status.innerText="সমস্যা: "+error.message;
+ }
 
-    const response = await fetch(API + "/generate", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({topic, script})
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "অনুরোধ ব্যর্থ হয়েছে");
-    }
-
-    const jobId = data.job_id;
-
-    if (!jobId) {
-      throw new Error("Job ID পাওয়া যায়নি");
-    }
-
-    status.innerText = "ভিডিও তৈরির কাজ শুরু হয়েছে...";
-
-    let finished = false;
-    const deadline = Date.now() + 10 * 60 * 1000;
-
-    while (!finished && Date.now() < deadline) {
-      await sleep(3000);
-
-      const check = await fetch(
-        API + "/job/" + encodeURIComponent(jobId)
-      );
-
-      const job = await check.json();
-
-      if (!check.ok) {
-        throw new Error(job.error || "Job পরীক্ষা করা যায়নি");
-      }
-
-      status.innerText = job.message || "ভিডিও তৈরি হচ্ছে...";
-
-      if (job.status === "completed") {
-        const videoUrl = API + job.video_url;
-
-        player.src = videoUrl;
-        player.style.display = "block";
-
-        download.href = videoUrl;
-        download.download = "AutoTubeAI.mp4";
-        download.style.display = "block";
-
-        status.innerText = "ভিডিও তৈরি সম্পন্ন হয়েছে!";
-        finished = true;
-      }
-
-      if (job.status === "failed") {
-        throw new Error(job.error || job.message);
-      }
-    }
-
-    if (!finished) {
-      throw new Error(
-        "অনেক সময় লাগছে। Render সার্ভারের অবস্থা পরীক্ষা করুন।"
-      );
-    }
-
-  } catch (error) {
-    status.innerText = "সমস্যা: " + error.message;
-  }
-
-  button.disabled = false;
-  button.innerText = "ভিডিও তৈরি করুন";
+ button.disabled=false;
+ button.innerText="ভিডিও তৈরি করুন";
 }
 </script>
-
 </body>
 </html>
