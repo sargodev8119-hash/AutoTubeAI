@@ -4,97 +4,108 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+
 <title>AutoTube AI</title>
 
 <style>
-*{box-sizing:border-box}
-
-body{
- background:#101827;
- color:white;
- font-family:Arial,sans-serif;
- padding:20px;
- margin:0;
+* {
+    box-sizing: border-box;
 }
 
-.container{
- max-width:500px;
- margin:auto;
+body {
+    margin: 0;
+    padding: 20px;
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
 }
 
-h2{color:#3985ff}
-
-input{
- width:100%;
- padding:15px;
- margin:12px 0;
- border:1px solid #334155;
- border-radius:10px;
- background:#1e293b;
- color:white;
- font-size:16px;
+.container {
+    max-width: 600px;
+    margin: auto;
 }
 
-button,.download{
- display:block;
- width:100%;
- padding:15px;
- background:#3985ff;
- color:white;
- border:0;
- border-radius:10px;
- font-size:17px;
- text-align:center;
- text-decoration:none;
- margin-top:15px;
- cursor:pointer;
+h1 {
+    color: #3985ff;
 }
 
-button:disabled{opacity:.5}
-
-#status{
- margin-top:20px;
- line-height:1.7;
- overflow-wrap:anywhere;
+input {
+    width: 100%;
+    padding: 17px;
+    margin-top: 12px;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    background: #1e293b;
+    color: white;
+    font-size: 17px;
 }
 
-.download{
- display:none;
- background:#16a34a;
+button, .download {
+    display: block;
+    width: 100%;
+    padding: 17px;
+    margin-top: 18px;
+    border: none;
+    border-radius: 12px;
+    background: #3985ff;
+    color: white;
+    font-size: 18px;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
 }
 
-video{
- display:none;
- width:100%;
- margin-top:20px;
- border-radius:10px;
+button:disabled {
+    opacity: .5;
 }
 
-.panel{
- background:#1e293b;
- padding:15px;
- border-radius:12px;
- margin-top:20px;
- display:none;
- overflow-wrap:anywhere;
+#status {
+    margin-top: 22px;
+    padding: 15px;
+    background: #1e293b;
+    border-radius: 12px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
 }
 
-#scriptOutput{
- white-space:pre-wrap;
- line-height:1.8;
- font-size:14px;
+.panel {
+    display: none;
+    margin-top: 20px;
+    padding: 18px;
+    border-radius: 12px;
+    background: #1e293b;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
 }
 
-.source{
- display:block;
- color:#60a5fa;
- margin:10px 0;
- overflow-wrap:anywhere;
+#scriptOutput {
+    white-space: pre-wrap;
 }
 
-.small{
- color:#94a3b8;
- font-size:13px;
+video {
+    display: none;
+    width: 100%;
+    margin-top: 20px;
+    border-radius: 12px;
+    background: black;
+}
+
+.download {
+    display: none;
+    background: #16a34a;
+}
+
+.small {
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.source {
+    display: block;
+    color: #60a5fa;
+    margin: 8px 0;
+    overflow-wrap: anywhere;
 }
 </style>
 </head>
@@ -103,214 +114,383 @@ video{
 
 <div class="container">
 
-<h2>🎬 AutoTube AI</h2>
+<h1>🎬 AutoTube AI</h1>
 
 <p>Topic থেকে স্বয়ংক্রিয় বাংলা Documentary Video</p>
 
-<label>ভিডিওর বিষয় লিখুন</label>
+<p>ভিডিওর বিষয় লিখুন</p>
 
 <input
- id="topic"
- placeholder="যেমন: পৃথিবীর রহস্যময় স্থান"
+    id="topic"
+    placeholder="যেমন: পৃথিবীর রহস্যময় স্থান"
+    value="পৃথিবীর সবচেয়ে রহস্যময় স্থান"
 >
 
 <button id="generateBtn" onclick="generateVideo()">
-🚀 ভিডিও তৈরি করুন
+    🚀 ভিডিও তৈরি করুন
 </button>
 
-<p id="status">ভিডিও তৈরির জন্য প্রস্তুত।</p>
-
-<div class="panel" id="scriptPanel">
- <h3>📝 তৈরি হওয়া Script</h3>
- <div id="scriptOutput"></div>
- <h3>📚 তথ্যসূত্র</h3>
- <div id="sources"></div>
+<div id="status">
+    সার্ভারের সঙ্গে সংযোগ পরীক্ষা করা হচ্ছে...
 </div>
 
-<video id="player" controls></video>
+<div class="panel" id="scriptPanel">
+    <h3>📝 তৈরি হওয়া Script</h3>
+    <div id="scriptOutput"></div>
+
+    <h3>📚 তথ্যসূত্র</h3>
+    <div id="sources"></div>
+</div>
+
+<video id="player" controls playsinline></video>
 
 <a id="download" class="download">
-ভিডিও ডাউনলোড করুন
+    ⬇️ ভিডিও ডাউনলোড করুন
 </a>
 
 <p class="small">
-AutoTube AI Version 5.0
+    AutoTube AI Version 4.0
 </p>
 
 </div>
 
 <script>
 
-const API="https://autotubeai.onrender.com";
+const API = "https://autotubeai.onrender.com";
 
-const sleep=ms=>
- new Promise(resolve=>setTimeout(resolve,ms));
+const sleep = ms =>
+    new Promise(resolve => setTimeout(resolve, ms));
 
 
-async function generateVideo(){
+async function apiFetch(path, options = {}, timeout = 30000) {
 
- const topic=document.getElementById("topic").value.trim();
+    const controller = new AbortController();
 
- const status=document.getElementById("status");
- const button=document.getElementById("generateBtn");
-
- const download=document.getElementById("download");
- const player=document.getElementById("player");
-
- const scriptPanel=document.getElementById("scriptPanel");
- const scriptOutput=document.getElementById("scriptOutput");
- const sourcesBox=document.getElementById("sources");
-
- if(!topic){
-  status.innerText="প্রথমে একটি Topic লিখুন।";
-  return;
- }
-
- button.disabled=true;
- button.innerText="⏳ কাজ চলছে...";
-
- download.style.display="none";
- player.style.display="none";
- scriptPanel.style.display="none";
-
- player.removeAttribute("src");
- scriptOutput.textContent="";
- sourcesBox.replaceChildren();
-
- try{
-
-  status.innerText="সার্ভারের সঙ্গে সংযোগ হচ্ছে...";
-
-  const response=await fetch(API+"/generate",{
-   method:"POST",
-   headers:{
-    "Content-Type":"application/json"
-   },
-   body:JSON.stringify({
-    topic:topic
-   })
-  });
-
-  const data=await response.json();
-
-  if(!response.ok){
-   throw new Error(data.error||"অনুরোধ ব্যর্থ");
-  }
-
-  if(!data.job_id){
-   throw new Error("Job ID পাওয়া যায়নি");
-  }
-
-  const jobId=data.job_id;
-
-  status.innerText="তথ্য সংগ্রহ ও Script তৈরি হচ্ছে...";
-
-  const deadline=Date.now()+15*60*1000;
-
-  let finished=false;
-
-  while(Date.now()<deadline){
-
-   await sleep(4000);
-
-   const check=await fetch(
-    API+"/job/"+encodeURIComponent(jobId)
-   );
-
-   const job=await check.json();
-
-   if(!check.ok){
-    throw new Error(job.error||"Job পরীক্ষা ব্যর্থ");
-   }
-
-   status.innerText=job.message||"ভিডিও তৈরি হচ্ছে...";
-
-   // Script দেখানো
-   if(job.script){
-
-    scriptPanel.style.display="block";
-
-    scriptOutput.textContent=job.script;
-
-   }
-
-   // তথ্যসূত্র দেখানো
-   if(job.sources && job.sources.length){
-
-    sourcesBox.replaceChildren();
-
-    job.sources.forEach(source=>{
-
-     const link=document.createElement("a");
-
-     link.className="source";
-     link.textContent=source.title||"তথ্যসূত্র";
-
-     try{
-
-      const url=new URL(source.url);
-
-      if(url.protocol==="https:"){
-       link.href=url.href;
-       link.target="_blank";
-       link.rel="noopener noreferrer";
-       sourcesBox.appendChild(link);
-      }
-
-     }catch(error){}
-
-    });
-
-   }
-
-   if(job.status==="failed"){
-
-    throw new Error(
-     job.error||job.message||"ভিডিও তৈরি ব্যর্থ"
+    const timer = setTimeout(
+        () => controller.abort(),
+        timeout
     );
 
-   }
+    try {
 
-   if(job.status==="completed"){
+        const response = await fetch(API + path, {
+            ...options,
+            mode: "cors",
+            credentials: "omit",
+            cache: "no-store",
+            signal: controller.signal
+        });
 
-    if(!job.video_url){
-     throw new Error("ভিডিওর ঠিকানা পাওয়া যায়নি");
+        const text = await response.text();
+
+        let data = {};
+
+        try {
+            data = text ? JSON.parse(text) : {};
+        } catch (error) {
+            throw new Error(
+                "সার্ভার সঠিক JSON Response দেয়নি"
+            );
+        }
+
+        if (!response.ok) {
+            throw new Error(
+                data.error ||
+                data.message ||
+                "HTTP Error: " + response.status
+            );
+        }
+
+        return data;
+
+    } catch (error) {
+
+        if (error.name === "AbortError") {
+            throw new Error(
+                "সার্ভারের Response পেতে সময় বেশি লাগছে"
+            );
+        }
+
+        if (error instanceof TypeError) {
+            throw new Error(
+                "Render সংযোগ ব্যর্থ। CORS, Network অথবা Server Restart পরীক্ষা করুন।"
+            );
+        }
+
+        throw error;
+
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+
+// Server connection test
+
+async function checkServer() {
+
+    const status = document.getElementById("status");
+
+    try {
+
+        const data = await apiFetch(
+            "/health",
+            {},
+            45000
+        );
+
+        status.innerText =
+            "✅ সার্ভার Online (" +
+            (data.version || "Ready") +
+            ")। ভিডিও তৈরির জন্য প্রস্তুত।";
+
+    } catch (error) {
+
+        status.innerText =
+            "❌ সার্ভার সংযোগ সমস্যা: " + error.message;
+
+    }
+}
+
+
+// Video generation
+
+async function generateVideo() {
+
+    const topic = document
+        .getElementById("topic")
+        .value.trim();
+
+    const status = document.getElementById("status");
+    const button = document.getElementById("generateBtn");
+
+    const player = document.getElementById("player");
+    const download = document.getElementById("download");
+
+    const scriptPanel = document.getElementById("scriptPanel");
+    const scriptOutput = document.getElementById("scriptOutput");
+    const sourcesBox = document.getElementById("sources");
+
+    if (!topic) {
+        status.innerText = "প্রথমে Topic লিখুন।";
+        return;
     }
 
-    const videoUrl=new URL(job.video_url,API).href;
+    button.disabled = true;
+    button.innerText = "⏳ ভিডিও তৈরি হচ্ছে...";
 
-    player.src=videoUrl;
-    player.style.display="block";
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
 
-    download.href=videoUrl;
-    download.download="AutoTubeAI.mp4";
-    download.style.display="block";
+    player.style.display = "none";
+    download.style.display = "none";
 
-    status.innerText="✅ ভিডিও তৈরি সম্পন্ন হয়েছে!";
+    scriptPanel.style.display = "none";
+    scriptOutput.textContent = "";
+    sourcesBox.replaceChildren();
 
-    finished=true;
-    break;
+    try {
 
-   }
+        status.innerText =
+            "Render সার্ভারের সঙ্গে সংযোগ হচ্ছে...";
 
-  }
+        // STEP 1: CREATE JOB
 
-  if(!finished){
-   throw new Error(
-    "সময় শেষ হয়েছে। সার্ভারের Job Status পরীক্ষা করুন।"
-   );
-  }
+        const data = await apiFetch(
+            "/generate",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    topic: topic
+                })
+            },
+            90000
+        );
 
- }catch(error){
+        if (!data.job_id) {
+            throw new Error(
+                "Server থেকে Job ID পাওয়া যায়নি"
+            );
+        }
 
-  status.innerText="❌ সমস্যা: "+error.message;
+        const jobId = data.job_id;
 
- }
+        status.innerText =
+            "Job শুরু হয়েছে। Script তৈরি হচ্ছে...";
 
- button.disabled=false;
- button.innerText="🚀 ভিডিও তৈরি করুন";
+        // STEP 2: POLL JOB
+
+        const deadline =
+            Date.now() + 15 * 60 * 1000;
+
+        let finished = false;
+        let networkErrors = 0;
+
+        while (Date.now() < deadline) {
+
+            await sleep(4000);
+
+            let job;
+
+            try {
+
+                job = await apiFetch(
+                    "/job/" + encodeURIComponent(jobId),
+                    {},
+                    45000
+                );
+
+                networkErrors = 0;
+
+            } catch (error) {
+
+                networkErrors++;
+
+                status.innerText =
+                    "⚠️ সাময়িক সংযোগ সমস্যা। আবার চেষ্টা হচ্ছে (" +
+                    networkErrors +
+                    "/5): " +
+                    error.message;
+
+                if (networkErrors >= 5) {
+                    throw error;
+                }
+
+                await sleep(5000);
+                continue;
+            }
+
+            status.innerText =
+                job.message || "ভিডিও তৈরি হচ্ছে...";
+
+            // Show script
+
+            if (job.script) {
+
+                scriptPanel.style.display = "block";
+
+                scriptOutput.textContent = job.script;
+
+            }
+
+            // Show sources
+
+            if (
+                Array.isArray(job.sources) &&
+                job.sources.length
+            ) {
+
+                sourcesBox.replaceChildren();
+
+                job.sources.forEach(source => {
+
+                    if (!source.url) return;
+
+                    try {
+
+                        const url = new URL(source.url);
+
+                        if (url.protocol !== "https:") return;
+
+                        const link = document.createElement("a");
+
+                        link.className = "source";
+                        link.textContent =
+                            source.title || "তথ্যসূত্র";
+
+                        link.href = url.href;
+                        link.target = "_blank";
+                        link.rel = "noopener noreferrer";
+
+                        sourcesBox.appendChild(link);
+
+                    } catch (error) {}
+
+                });
+
+            }
+
+            // Job failed
+
+            if (job.status === "failed") {
+
+                throw new Error(
+                    job.error ||
+                    job.message ||
+                    "ভিডিও তৈরি ব্যর্থ হয়েছে"
+                );
+
+            }
+
+            // Job completed
+
+            if (job.status === "completed") {
+
+                if (!job.video_url) {
+                    throw new Error(
+                        "ভিডিওর URL পাওয়া যায়নি"
+                    );
+                }
+
+                const videoUrl = new URL(
+                    job.video_url,
+                    API
+                ).href;
+
+                const downloadUrl = new URL(
+                    job.download_url || job.video_url,
+                    API
+                ).href;
+
+                player.src = videoUrl;
+                player.style.display = "block";
+                player.load();
+
+                download.href = downloadUrl;
+                download.style.display = "block";
+
+                status.innerText =
+                    "✅ ভিডিও তৈরি সম্পন্ন হয়েছে!";
+
+                finished = true;
+
+                break;
+            }
+
+        }
+
+        if (!finished) {
+
+            throw new Error(
+                "১৫ মিনিটেও কাজ শেষ হয়নি। Render Logs পরীক্ষা করুন।"
+            );
+
+        }
+
+    } catch (error) {
+
+        status.innerText =
+            "❌ সমস্যা: " + error.message;
+
+    } finally {
+
+        button.disabled = false;
+
+        button.innerText =
+            "🚀 ভিডিও তৈরি করুন";
+
+    }
 
 }
+
+
+// Test server on page load
+
+checkServer();
 
 </script>
 
