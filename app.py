@@ -1,6 +1,9 @@
 
 import os
 import uuid
+import json
+import shutil
+import sqlite3
 import threading
 import traceback
 import requests
@@ -13,16 +16,92 @@ from research_engine import create_script
 
 app = Flask(__name__)
 
-UPLOAD_FOLDER = "uploads"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+DATABASE_PATH = os.environ.get(
+    "DATABASE_PATH",
+    os.path.join(UPLOAD_FOLDER, "jobs.sqlite3")
+)
+
+os.makedirs(os.path.dirname(os.path.abspath(DATABASE_PATH)), exist_ok=True)
 
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "")
 MAX_CLIP_SIZE = 20 * 1024 * 1024
 
 ALLOWED_ORIGIN = "https://sargodev8119-hash.github.io"
 
-jobs = {}
-jobs_lock = threading.Lock()
+db_lock = threading.RLock()
+
+
+# =====================================
+# DATABASE
+# =====================================
+
+def get_db():
+    conn = sqlite3.connect(
+        DATABASE_PATH,
+        timeout=30
+    )
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_database():
+    with get_db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS jobs (
+                job_id TEXT PRIMARY KEY,
+                job_data TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.commit()
+
+
+def save_job(job_id, data):
+    with db_lock:
+        with get_db() as conn:
+            conn.execute("""
+                INSERT OR REPLACE INTO jobs
+                (job_id, job_data, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+            """, (
+                job_id,
+                json.dumps(data, ensure_ascii=False, default=str)
+            ))
+            conn.commit()
+
+
+def get_saved_job(job_id):
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT job_data FROM jobs WHERE job_id = ?",
+            (job_id,)
+        ).fetchone()
+
+    if not row:
+        return None
+
+    return json.loads(row["job_data"])
+
+
+def update_job(job_id, **values):
+    with db_lock:
+        job = get_saved_job(job_id)
+
+        if job is None:
+            app.logger.error("Job not found during update: %s", job_id)
+            return
+
+        job.update(values)
+        save_job(job_id, job)
+
+
+init_database()
 
 
 # =====================================
@@ -49,12 +128,6 @@ def add_cors_headers(response):
     return response
 
 
-def update_job(job_id, **values):
-    with jobs_lock:
-        if job_id in jobs:
-            jobs[job_id].update(values)
-
-
 # =====================================
 # HOME AND HEALTH
 # =====================================
@@ -63,18 +136,31 @@ def update_job(job_id, **values):
 def home():
     return jsonify({
         "app": "AutoTube AI",
-        "version": "4.0",
-        "status": "running"
+        "version": "5.0",
+        "status": "running",
+        "database": "connected"
     })
 
 
 @app.get("/health")
 def health():
-    return jsonify({
-        "success": True,
-        "status": "Online",
-        "version": "4.0"
-    })
+    try:
+        with get_db() as conn:
+            conn.execute("SELECT 1").fetchone()
+
+        return jsonify({
+            "success": True,
+            "status": "Online",
+            "version": "5.0",
+            "database": "connected"
+        })
+
+    except Exception as error:
+        app.logger.exception("Health check failed")
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 500
 
 
 # =====================================
@@ -97,10 +183,6 @@ def search_pixabay(topic):
             },
             timeout=25
         )
-
-        if response.status_code == 429:
-            app.logger.warning("Pixabay rate limit")
-            return []
 
         response.raise_for_status()
 
@@ -128,7 +210,6 @@ def search_pixabay(topic):
                     "url": url,
                     "size": size
                 })
-
                 break
 
         return videos
@@ -144,7 +225,10 @@ def search_videos():
     topic = (data.get("topic") or "").strip()
 
     if not topic:
-        return jsonify({"error": "Topic দিন"}), 400
+        return jsonify({
+            "success": False,
+            "error": "Topic দিন"
+        }), 400
 
     videos = search_pixabay(topic)
 
@@ -179,6 +263,9 @@ def test_voice():
             filename,
             voice="bn-BD-PradeepNeural"
         )
+
+        if not os.path.isfile(filename):
+            raise RuntimeError("Audio তৈরি হয়নি")
 
         return jsonify({
             "success": True,
@@ -229,8 +316,6 @@ def generate_video_job(job_id, topic, supplied_script):
             sources = []
 
         else:
-            app.logger.info("[%s] Research started", job_id)
-
             result = create_script(topic)
 
             if not isinstance(result, dict):
@@ -257,8 +342,6 @@ def generate_video_job(job_id, topic, supplied_script):
         )
 
         # STEP 2: VOICE
-
-        app.logger.info("[%s] Voice generation started", job_id)
 
         update_job(
             job_id,
@@ -308,7 +391,7 @@ def generate_video_job(job_id, topic, supplied_script):
                     job_id
                 )
 
-        # STEP 5: GRAPHICS OR VIDEO CLIPS
+        # STEP 5: VIDEO MODE
 
         if not source_videos:
             mode = "graphics"
@@ -323,9 +406,12 @@ def generate_video_job(job_id, topic, supplied_script):
             video_mode=mode
         )
 
-        # STEP 6: VIDEO
+        # STEP 6: RENDER
 
-        app.logger.info("[%s] Video rendering started", job_id)
+        update_job(
+            job_id,
+            message="ভিডিও Render হচ্ছে"
+        )
 
         output_file = create_video(
             topic,
@@ -337,23 +423,42 @@ def generate_video_job(job_id, topic, supplied_script):
         if not output_file or not os.path.isfile(output_file):
             raise RuntimeError("ভিডিও ফাইল তৈরি হয়নি")
 
+        # SAVE VIDEO INSIDE UPLOADS
+
         output_file = os.path.abspath(output_file)
 
-        filename = os.path.basename(output_file)
+        if os.path.dirname(output_file) != os.path.abspath(UPLOAD_FOLDER):
+            extension = os.path.splitext(output_file)[1] or ".mp4"
+
+            final_filename = uuid.uuid4().hex + extension
+            final_path = os.path.join(
+                UPLOAD_FOLDER,
+                final_filename
+            )
+
+            shutil.copy2(output_file, final_path)
+        else:
+            final_path = output_file
+            final_filename = os.path.basename(final_path)
+
+        if not os.path.isfile(final_path):
+            raise RuntimeError("Final Video সংরক্ষণ হয়নি")
+
+        # STEP 7: COMPLETE
 
         update_job(
             job_id,
             status="completed",
             message="ভিডিও তৈরি সম্পন্ন হয়েছে!",
-            video_url="/video/" + filename,
-            download_url="/download/" + filename,
+            video_url="/video/" + final_filename,
+            download_url="/download/" + final_filename,
             video_mode=mode
         )
 
         app.logger.info(
             "[%s] Video completed: %s",
             job_id,
-            filename
+            final_filename
         )
 
     except Exception as error:
@@ -377,7 +482,7 @@ def generate_video_job(job_id, topic, supplied_script):
                     os.remove(path)
                 except OSError:
                     app.logger.warning(
-                        "Temporary file cleanup failed: %s",
+                        "Temporary cleanup failed: %s",
                         path
                     )
 
@@ -410,20 +515,25 @@ def generate():
 
     job_id = uuid.uuid4().hex
 
-    with jobs_lock:
-        jobs[job_id] = {
-            "status": "queued",
-            "message": "কাজ শুরু হচ্ছে",
-            "topic": topic,
-            "script": None,
-            "sources": [],
-            "video_url": None,
-            "download_url": None,
-            "video_mode": None,
-            "error": None
-        }
+    job_data = {
+        "success": True,
+        "job_id": job_id,
+        "status": "queued",
+        "message": "কাজ শুরু হচ্ছে",
+        "topic": topic,
+        "script": None,
+        "sources": [],
+        "video_url": None,
+        "download_url": None,
+        "video_mode": None,
+        "error": None
+    }
 
     try:
+        # SAVE BEFORE STARTING THREAD
+
+        save_job(job_id, job_data)
+
         thread = threading.Thread(
             target=generate_video_job,
             args=(job_id, topic, script),
@@ -432,14 +542,23 @@ def generate():
 
         thread.start()
 
+        app.logger.info("Job created: %s", job_id)
+
+        return jsonify({
+            "success": True,
+            "job_id": job_id,
+            "status": "queued",
+            "message": "ভিডিও তৈরির কাজ শুরু হয়েছে"
+        }), 202
+
     except Exception as error:
-        app.logger.exception("Thread start failed")
+        app.logger.exception("Job start failed")
 
         update_job(
             job_id,
             status="failed",
-            error=str(error),
-            message="Job শুরু করা যায়নি"
+            message="Job শুরু করা যায়নি",
+            error=str(error)
         )
 
         return jsonify({
@@ -447,33 +566,35 @@ def generate():
             "error": str(error)
         }), 500
 
-    app.logger.info("POST /generate job=%s", job_id)
-
-    return jsonify({
-        "success": True,
-        "job_id": job_id,
-        "message": "ভিডিও তৈরির কাজ শুরু হয়েছে"
-    }), 202
-
 
 # =====================================
 # JOB STATUS
 # =====================================
 
-@app.get("/job/<job_id>")
-def get_job(job_id):
-    with jobs_lock:
-        job = jobs.get(job_id)
+@app.route("/job/<job_id>", methods=["GET", "OPTIONS"])
+def get_job_status(job_id):
+    if request.method == "OPTIONS":
+        return "", 204
+
+    try:
+        job = get_saved_job(job_id)
 
         if not job:
             return jsonify({
                 "success": False,
-                "error": "Job পাওয়া যায়নি। সার্ভার Restart হয়ে থাকতে পারে।"
+                "error": "Job পাওয়া যায়নি",
+                "job_id": job_id
             }), 404
 
-        result = dict(job)
+        return jsonify(job), 200
 
-    return jsonify(result)
+    except Exception as error:
+        app.logger.exception("Job status error")
+
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 500
 
 
 # =====================================
