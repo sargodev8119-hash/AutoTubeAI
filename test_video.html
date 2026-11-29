@@ -1,1 +1,160 @@
 
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoTube AI Video Generator</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: #101827;
+  color: white;
+  font-family: Arial, sans-serif;
+  padding: 20px;
+}
+
+.container {
+  max-width: 500px;
+  margin: auto;
+}
+
+h2 {
+  color: #3985ff;
+}
+
+input, textarea {
+  width: 100%;
+  padding: 14px;
+  margin: 10px 0;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  background: #1e293b;
+  color: white;
+  font-size: 16px;
+}
+
+textarea {
+  height: 180px;
+  resize: vertical;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  background: #3985ff;
+  color: white;
+  border: none;
+  border-radius: 10px;
+  font-size: 17px;
+  font-weight: bold;
+}
+
+#status {
+  margin-top: 20px;
+  line-height: 1.6;
+}
+
+.download {
+  display: none;
+  background: #16a34a;
+  color: white;
+  padding: 15px;
+  text-align: center;
+  border-radius: 10px;
+  margin-top: 15px;
+  text-decoration: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h2>🎬 AutoTube AI</h2>
+<p>বাংলা Documentary Video Generator</p>
+
+<label>ভিডিওর বিষয়</label>
+<input
+  id="topic"
+  placeholder="যেমন: সুন্দরবনের রহস্য"
+>
+
+<label>বাংলা স্ক্রিপ্ট</label>
+<textarea id="script">বাংলাদেশের দক্ষিণাঞ্চলে অবস্থিত সুন্দরবন পৃথিবীর অন্যতম বৃহৎ ম্যানগ্রোভ বন। এখানে রয়েল বেঙ্গল টাইগারসহ অসংখ্য বন্য প্রাণীর বাস। সুন্দরবন আমাদের পরিবেশ ও জীববৈচিত্র্য রক্ষায় গুরুত্বপূর্ণ ভূমিকা পালন করে।</textarea>
+
+<button id="generateBtn" onclick="generateVideo()">
+ভিডিও তৈরি করুন
+</button>
+
+<p id="status"></p>
+
+<a id="download" class="download" target="_blank">
+ভিডিও ডাউনলোড করুন
+</a>
+
+</div>
+
+<script>
+const API = "https://autotubeai.onrender.com";
+
+async function generateVideo() {
+  const topic = document.getElementById("topic").value.trim();
+  const script = document.getElementById("script").value.trim();
+  const status = document.getElementById("status");
+  const button = document.getElementById("generateBtn");
+  const download = document.getElementById("download");
+
+  download.style.display = "none";
+
+  if (!topic || !script) {
+    status.innerText = "বিষয় ও স্ক্রিপ্ট লিখুন।";
+    return;
+  }
+
+  button.disabled = true;
+  button.innerText = "ভিডিও তৈরি হচ্ছে...";
+  status.innerText = "সার্ভারে অনুরোধ পাঠানো হয়েছে। অপেক্ষা করুন...";
+
+  try {
+    const response = await fetch(API + "/generate", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        topic: topic,
+        script: script
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "ভিডিও তৈরি হয়নি");
+    }
+
+    const videoUrl = API + data.video_url;
+
+    status.innerText = "ভিডিও তৈরি হয়েছে!";
+
+    download.href = videoUrl;
+    download.style.display = "block";
+
+  } catch (error) {
+    status.innerText = "সমস্যা: " + error.message;
+  }
+
+  button.disabled = false;
+  button.innerText = "ভিডিও তৈরি করুন";
+}
+</script>
+
+</body>
+</html>
+
