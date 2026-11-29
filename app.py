@@ -8,6 +8,8 @@ import os
 import uuid
 import requests
 import logging
+import threading
+import traceback
 from datetime import datetime, timezone
 
 app = Flask(__name__)
@@ -18,17 +20,21 @@ logging.basicConfig(level=logging.INFO)
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+jobs = {}
+jobs_lock = threading.Lock()
+
 
 @app.get("/")
 def home():
     return jsonify({
         "app": "AutoTube AI",
-        "version": "2.0",
+        "version": "3.0",
         "status": "running",
         "features": [
             "Pixabay Video Search",
             "Bengali AI Voice",
-            "60 Second Video Generation"
+            "Background Video Generation",
+            "Job Status Tracking"
         ]
     })
 
@@ -41,12 +47,11 @@ def health():
     })
 
 
-# PIXABAY VIDEO SEARCH
 def search_pixabay(topic):
     api_key = os.environ.get("PIXABAY_API_KEY")
 
     if not api_key:
-        raise RuntimeError("Pixabay API Key পাওয়া যায়নি")
+        raise RuntimeError("PIXABAY_API_KEY পাওয়া যায়নি")
 
     response = requests.get(
         "https://pixabay.com/api/videos/",
@@ -83,24 +88,22 @@ def search_videos():
     topic = request.args.get("q", "").strip()
 
     if not topic:
-        return jsonify({"error": "ভিডিওর বিষয় লিখুন"}), 400
+        return jsonify({"error": "বিষয় লিখুন"}), 400
 
     try:
         videos = search_pixabay(topic)
 
         return jsonify({
             "status": "success",
-            "topic": topic,
             "total": len(videos),
             "videos": videos
         })
 
-    except Exception:
+    except Exception as error:
         app.logger.exception("Pixabay search failed")
-        return jsonify({"error": "ভিডিও খুঁজে পাওয়া যায়নি"}), 500
+        return jsonify({"error": str(error)}), 500
 
 
-# BENGALI VOICE
 @app.post("/test-voice")
 def test_voice():
     data = request.get_json(silent=True) or {}
@@ -110,7 +113,7 @@ def test_voice():
         return jsonify({"error": "বাংলা লেখা দিন"}), 400
 
     if len(text) > 5000:
-        return jsonify({"error": "লেখাটি ৫০০০ অক্ষরের মধ্যে রাখুন"}), 400
+        return jsonify({"error": "লেখা ৫০০০ অক্ষরের মধ্যে রাখুন"}), 400
 
     filename = os.path.join(
         UPLOAD_FOLDER,
@@ -118,73 +121,53 @@ def test_voice():
     )
 
     try:
-        create_voice(
-            text,
-            filename,
-            voice="bn-BD-PradeepNeural"
-        )
+        create_voice(text, filename)
 
         return jsonify({
             "status": "success",
             "audio_url": f"/audio/{os.path.basename(filename)}"
         })
 
-    except Exception:
+    except Exception as error:
         app.logger.exception("Voice generation failed")
-        return jsonify({"error": "ভয়েস তৈরি করা যায়নি"}), 500
+        return jsonify({"error": str(error)}), 500
 
 
-# AUDIO FILE
 @app.get("/audio/<filename>")
 def get_audio(filename):
-    if not filename.endswith(".mp3"):
-        return jsonify({"error": "Invalid audio file"}), 400
-
     filepath = os.path.join(
         UPLOAD_FOLDER,
         os.path.basename(filename)
     )
 
-    if not os.path.isfile(filepath):
+    if not filename.endswith(".mp3") or not os.path.isfile(filepath):
         return jsonify({"error": "Audio পাওয়া যায়নি"}), 404
 
     return send_file(filepath, mimetype="audio/mpeg")
 
 
-# GENERATE DOCUMENTARY VIDEO
-@app.post("/generate")
-def generate():
-    data = request.get_json(silent=True) or {}
-
-    topic = (data.get("topic") or "").strip()
-    script = (data.get("script") or "").strip()
-
-    if not topic or not script:
-        return jsonify({
-            "error": "ভিডিওর বিষয় ও বাংলা স্ক্রিপ্ট লিখুন"
-        }), 400
-
-    if len(topic) > 100 or len(script) > 5000:
-        return jsonify({
-            "error": "বিষয় বা স্ক্রিপ্টের দৈর্ঘ্য সীমা ছাড়িয়েছে"
-        }), 400
-
+def generate_video_job(job_id, topic, script):
     voice_file = None
-    video_file = None
+    source_video = None
 
     try:
-        # Find Pixabay video
+        with jobs_lock:
+            jobs[job_id]["status"] = "processing"
+            jobs[job_id]["message"] = "Pixabay থেকে ভিডিও খোঁজা হচ্ছে"
+
         videos = search_pixabay(topic)
 
         if not videos:
-            return jsonify({
-                "error": "এই বিষয়ে Pixabay ভিডিও পাওয়া যায়নি"
-            }), 404
+            raise RuntimeError("Pixabay-তে ভিডিও পাওয়া যায়নি")
 
-        # Download one video clip
-        video_file = download_video(videos[0]["url"])
+        with jobs_lock:
+            jobs[job_id]["message"] = "ভিডিও ডাউনলোড হচ্ছে"
 
-        # Generate Bengali voice
+        source_video = download_video(videos[0]["url"])
+
+        with jobs_lock:
+            jobs[job_id]["message"] = "বাংলা ভয়েস তৈরি হচ্ছে"
+
         voice_file = os.path.join(
             UPLOAD_FOLDER,
             f"{uuid.uuid4().hex}.mp3"
@@ -196,50 +179,106 @@ def generate():
             voice="bn-BD-PradeepNeural"
         )
 
-        # Create final video
+        with jobs_lock:
+            jobs[job_id]["message"] = "FFmpeg ভিডিও তৈরি করছে"
+
         output_file = create_video(
             topic,
             script,
             voice_file,
-            [video_file]
+            [source_video]
         )
 
-        return jsonify({
-            "status": "success",
-            "message": "ভিডিও তৈরি হয়েছে",
-            "topic": topic,
-            "duration": 60,
-            "video_url": f"/video/{os.path.basename(output_file)}"
-        })
+        with jobs_lock:
+            jobs[job_id]["status"] = "completed"
+            jobs[job_id]["message"] = "ভিডিও তৈরি হয়েছে"
+            jobs[job_id]["video_url"] = (
+                f"/video/{os.path.basename(output_file)}"
+            )
 
-    except Exception:
-        app.logger.exception("Video generation failed")
+    except Exception as error:
+        app.logger.error(
+            "Video job failed:\n%s",
+            traceback.format_exc()
+        )
 
-        return jsonify({
-            "error": "ভিডিও তৈরি করা যায়নি। Render Logs দেখুন।"
-        }), 500
+        with jobs_lock:
+            jobs[job_id]["status"] = "failed"
+            jobs[job_id]["message"] = "ভিডিও তৈরি করা যায়নি"
+            jobs[job_id]["error"] = str(error)
 
     finally:
-        for file_path in [voice_file, video_file]:
-            if file_path and os.path.exists(file_path):
+        for path in [voice_file, source_video]:
+            if path and os.path.exists(path):
                 try:
-                    os.remove(file_path)
+                    os.remove(path)
                 except OSError:
                     pass
 
 
-# VIDEO VIEW / DOWNLOAD
+@app.post("/generate")
+def generate():
+    data = request.get_json(silent=True) or {}
+
+    topic = (data.get("topic") or "").strip()
+    script = (data.get("script") or "").strip()
+
+    if not topic or not script:
+        return jsonify({
+            "error": "বিষয় ও বাংলা স্ক্রিপ্ট লিখুন"
+        }), 400
+
+    if len(topic) > 100 or len(script) > 5000:
+        return jsonify({
+            "error": "বিষয় বা স্ক্রিপ্ট অনেক বড়"
+        }), 400
+
+    job_id = uuid.uuid4().hex
+
+    with jobs_lock:
+        jobs[job_id] = {
+            "status": "queued",
+            "message": "কাজ শুরু হওয়ার অপেক্ষায়"
+        }
+
+    thread = threading.Thread(
+        target=generate_video_job,
+        args=(job_id, topic, script),
+        daemon=True
+    )
+    thread.start()
+
+    return jsonify({
+        "status": "accepted",
+        "job_id": job_id,
+        "message": "ভিডিও তৈরির কাজ শুরু হয়েছে"
+    }), 202
+
+
+@app.get("/job/<job_id>")
+def job_status(job_id):
+    with jobs_lock:
+        job = jobs.get(job_id)
+
+        if not job:
+            return jsonify({
+                "error": "Job পাওয়া যায়নি"
+            }), 404
+
+        return jsonify({
+            "job_id": job_id,
+            **job
+        })
+
+
 @app.get("/video/<filename>")
 def get_video(filename):
-    if not filename.endswith(".mp4"):
-        return jsonify({"error": "Invalid video file"}), 400
-
     filepath = os.path.join(
         UPLOAD_FOLDER,
         os.path.basename(filename)
     )
 
-    if not os.path.isfile(filepath):
+    if not filename.endswith(".mp4") or not os.path.isfile(filepath):
         return jsonify({"error": "ভিডিও পাওয়া যায়নি"}), 404
 
     return send_file(
