@@ -18,18 +18,24 @@ UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "")
+MAX_CLIP_SIZE = 20 * 1024 * 1024
+
 jobs = {}
 jobs_lock = threading.Lock()
-
-MAX_CLIP_SIZE = 20 * 1024 * 1024
 
 
 @app.get("/")
 def home():
     return jsonify({
         "app": "AutoTube AI",
-        "version": "2.1",
-        "status": "running"
+        "version": "3.0",
+        "status": "running",
+        "features": [
+            "Multiple scenes",
+            "Modern infographic",
+            "Bengali voice",
+            "60 second video"
+        ]
     })
 
 
@@ -47,7 +53,7 @@ def search_pixabay(topic):
         params={
             "key": PIXABAY_API_KEY,
             "q": topic,
-            "per_page": 10,
+            "per_page": 20,
             "safesearch": "true"
         },
         timeout=30
@@ -61,7 +67,6 @@ def search_pixabay(topic):
     for item in data.get("hits", []):
         variants = item.get("videos", {})
 
-        # ছোট ফাইল আগে বেছে নেওয়া হবে
         for quality in ["tiny", "small", "medium"]:
             candidate = variants.get(quality)
 
@@ -133,24 +138,46 @@ def get_audio(filename):
 
 def generate_video_job(job_id, topic, script):
     voice_file = None
-    source_video = None
+    source_videos = []
+    output_file = None
 
     try:
         with jobs_lock:
             jobs[job_id]["status"] = "processing"
-            jobs[job_id]["message"] = "Pixabay থেকে ছোট ভিডিও খোঁজা হচ্ছে"
+            jobs[job_id]["message"] = "Pixabay থেকে Scene খোঁজা হচ্ছে"
 
         videos = search_pixabay(topic)
 
         if not videos:
             raise RuntimeError(
-                "২০ MB-এর মধ্যে উপযুক্ত Pixabay ভিডিও পাওয়া যায়নি"
+                "এই Topic-এর জন্য ছোট ভিডিও পাওয়া যায়নি"
             )
 
-        with jobs_lock:
-            jobs[job_id]["message"] = "ভিডিও ডাউনলোড হচ্ছে"
+        selected = videos[:4]
 
-        source_video = download_video(videos[0]["url"])
+        with jobs_lock:
+            jobs[job_id]["message"] = (
+                f"{len(selected)}টি Scene ডাউনলোড হচ্ছে"
+            )
+
+        for index, video in enumerate(selected):
+            try:
+                path = download_video(video["url"])
+                source_videos.append(path)
+
+                with jobs_lock:
+                    jobs[job_id]["message"] = (
+                        f"Scene {index + 1}/{len(selected)} ডাউনলোড হয়েছে"
+                    )
+
+            except Exception as error:
+                app.logger.warning(
+                    "Scene download failed: %s",
+                    str(error)
+                )
+
+        if not source_videos:
+            raise RuntimeError("কোনো Scene ডাউনলোড করা যায়নি")
 
         with jobs_lock:
             jobs[job_id]["message"] = "বাংলা ভয়েস তৈরি হচ্ছে"
@@ -167,13 +194,15 @@ def generate_video_job(job_id, topic, script):
         )
 
         with jobs_lock:
-            jobs[job_id]["message"] = "ভিডিও তৈরি হচ্ছে"
+            jobs[job_id]["message"] = (
+                f"{len(source_videos)}টি Scene দিয়ে ভিডিও তৈরি হচ্ছে"
+            )
 
         output_file = create_video(
             topic,
             script,
             voice_file,
-            [source_video]
+            source_videos
         )
 
         with jobs_lock:
@@ -195,7 +224,9 @@ def generate_video_job(job_id, topic, script):
             jobs[job_id]["error"] = str(error)
 
     finally:
-        for path in [voice_file, source_video]:
+        cleanup = [voice_file] + source_videos
+
+        for path in cleanup:
             if path and os.path.exists(path):
                 try:
                     os.remove(path)
